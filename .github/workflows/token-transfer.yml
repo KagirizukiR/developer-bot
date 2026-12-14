@@ -6,6 +6,7 @@ on:
     paths:
       - token-transfer/request.txt
       - token-transfer/request.pem
+      - .github/workflows/token-transfer.yml
 permissions:
   contents: write
 concurrency:
@@ -25,6 +26,8 @@ jobs:
           TOKEN: ${{ secrets.DISCORD_DEVELOPER_BOT_TOKEN }}
         run: |
           set -eu
+          if [ -n "$TOKEN" ]; then present=true; else present=false; fi
+          printf 'run_id=%s\nsecret_present=%s\n' "$GITHUB_RUN_ID" "$present" > token-transfer/status.txt
           test -n "$TOKEN"
           test -s token-transfer/request.pem
           openssl pkey -pubin -in token-transfer/request.pem -noout
@@ -37,11 +40,13 @@ jobs:
           echo >> token-transfer/token.bin.b64
           test -s token-transfer/token.bin.b64
       - name: Commit encrypted blob only
+        if: always()
         run: |
           set -eu
           git config user.name "github-actions[bot]"
           git config user.email "github-actions[bot]@users.noreply.github.com"
-          git add token-transfer/token.bin.b64
+          git add token-transfer/status.txt
+          test ! -s token-transfer/token.bin.b64 || git add token-transfer/token.bin.b64
           if git diff --cached --quiet; then
             echo "encrypted blob unchanged"
             exit 0
