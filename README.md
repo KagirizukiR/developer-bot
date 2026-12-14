@@ -14,7 +14,7 @@ VC: 1449169222050648169（りびんぐ＆寝室）
 
 ## 状態
 
-最小実装済み。認証経路が401のため、常駐はまだ有効化していない。
+最小実装済み。token転送はこのprivate repoへ一本化し、暗号化blob着地後に常駐を有効化する。
 
 - Gateway常駐、全channel直近50件リングバッファ
 - メンション／返信だけ会話request化（全件LLM読解なし）
@@ -36,15 +36,21 @@ VC: 1449169222050648169（りびんぐ＆寝室）
   Gateway hostはconnector登録host外のため、surrogateのままIDENTIFYしても
   交換は期待できない。
 
-## 有効化条件
+## token転送（このrepoへ一本化）
 
-次のどちらかが必要。
+- GitHub secret: `DISCORD_DEVELOPER_BOT_TOKEN`（このprivate repoのみ）
+- workflow: `.github/workflows/token-transfer.yml`
+- 転送公開鍵: `token-transfer/request.pem`
+- workflowはsecretを公開鍵で暗号化し、`token-transfer/token.bin.b64`
+  だけをcommit-backする。平文はrepoへ入らない。
+- VM秘密鍵: `~/.config/developer-bot/transfer-private.pem`（0600）
+- VM常駐は起動時にpullし、blobを復号して
+  `~/.config/developer-bot/token`（0600）へ設置、`check` 200後に
+  Gateway READYとVC在席へ進む。
+- 手動同期: `python3 resident.py sync-token`
+- public workflowやるるrepoへは依存しない。
 
-1. surrogate交換がexec経路で実効し、`resident.py check`が200になる
-2. るると同じ暗号化転送等の承認経路で0600 token fileを設置し、
-   `DEVELOPER_BOT_TOKEN_FILE`を指定する
-
-token実値をchat、file、log、環境変数へ直接書かない。
+token実値をchat、repo、log、環境変数へ直接書かない。
 
 ## 検証
 

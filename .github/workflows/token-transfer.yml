@@ -1,0 +1,50 @@
+name: developer-bot token transfer
+on:
+  workflow_dispatch:
+  push:
+    branches: [main]
+    paths:
+      - token-transfer/request.txt
+      - token-transfer/request.pem
+permissions:
+  contents: write
+concurrency:
+  group: developer-bot-token-transfer
+  cancel-in-progress: false
+jobs:
+  transfer:
+    if: github.ref == 'refs/heads/main'
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+      - name: Encrypt token to transfer public key
+        env:
+          TOKEN: ${{ secrets.DISCORD_DEVELOPER_BOT_TOKEN }}
+        run: |
+          set -eu
+          test -n "$TOKEN"
+          test -s token-transfer/request.pem
+          openssl pkey -pubin -in token-transfer/request.pem -noout
+          printf %s "$TOKEN" | openssl pkeyutl -encrypt -pubin \
+            -inkey token-transfer/request.pem \
+            -pkeyopt rsa_padding_mode:oaep \
+            -pkeyopt rsa_oaep_md:sha256 \
+            -pkeyopt rsa_mgf1_md:sha256 \
+            | base64 -w0 > token-transfer/token.bin.b64
+          echo >> token-transfer/token.bin.b64
+          test -s token-transfer/token.bin.b64
+      - name: Commit encrypted blob only
+        run: |
+          set -eu
+          git config user.name "github-actions[bot]"
+          git config user.email "github-actions[bot]@users.noreply.github.com"
+          git add token-transfer/token.bin.b64
+          if git diff --cached --quiet; then
+            echo "encrypted blob unchanged"
+            exit 0
+          fi
+          git commit -m "Transfer developer bot token [skip ci]"
+          git push origin HEAD:main

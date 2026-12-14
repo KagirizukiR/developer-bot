@@ -30,7 +30,9 @@ def atomic(path, obj):
 
 def credential():
     """Return (value, source). Value is raw token or hsurr surrogate."""
-    path = os.environ.get("DEVELOPER_BOT_TOKEN_FILE", "")
+    path = os.environ.get("DEVELOPER_BOT_TOKEN_FILE", "") or os.path.expanduser(
+        "~/.config/developer-bot/token")
+    if not os.path.exists(path): path = ""
     if path:
         if os.stat(path).st_mode & 0o077: raise RuntimeError("token file permissions must be 0600")
         value = open(path, encoding="utf-8").read().strip().strip("\"'")
@@ -210,9 +212,14 @@ class Resident:
                 if self.ws: self.ws.close()
 
 def main():
-    ap = argparse.ArgumentParser(); ap.add_argument("cmd", choices=["check", "run", "reply"])
+    ap = argparse.ArgumentParser(); ap.add_argument("cmd", choices=["check", "run", "reply", "sync-token"])
     ap.add_argument("--request"); ap.add_argument("--text")
     args = ap.parse_args()
+    if args.cmd == "sync-token":
+        import token_transfer
+        result = token_transfer.sync()
+        print(json.dumps(result, ensure_ascii=False))
+        return 0 if result["ok"] else 1
     if args.cmd == "check":
         status, data = rest("GET", "/users/@me")
         print(json.dumps({"ok": status == 200, "status": status,
@@ -223,6 +230,16 @@ def main():
         if not args.request or not args.text: ap.error("reply needs --request and --text")
         atomic(os.path.join(STATE, "inbox", args.request + ".json"), {"text": args.text})
         print(json.dumps({"ok": True, "request_id": args.request})); return 0
+    import token_transfer
+    try:
+        result = token_transfer.sync()
+        print(json.dumps({"token_sync": result}, ensure_ascii=False), flush=True)
+    except Exception as exc:
+        print(json.dumps({"token_sync_error": type(exc).__name__}), flush=True)
+    status, data = rest("GET", "/users/@me")
+    print(json.dumps({"check_status": status, "id": data.get("id"),
+                      "username": data.get("username")}, ensure_ascii=False), flush=True)
+    if status != 200: return 1
     Resident().run(); return 0
 
 if __name__ == "__main__": sys.exit(main())

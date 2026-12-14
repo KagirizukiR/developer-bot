@@ -8,8 +8,7 @@ WorkingDirectory=/home/hatch/workspace/developer-bot
 ExecStart=/usr/bin/python3 /home/hatch/workspace/developer-bot/resident.py run
 Restart=on-failure
 RestartSec=10
-# Set only after a 0600 token file is installed through an approved route:
-# Environment=DEVELOPER_BOT_TOKEN_FILE=/home/hatch/.config/developer-bot/token
+Environment=DEVELOPER_BOT_TOKEN_FILE=/home/hatch/.config/developer-bot/token
 
 [Install]
 WantedBy=default.target
