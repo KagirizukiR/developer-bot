@@ -12,6 +12,7 @@ hook worker -> state/inbox/<id>.json {"text": ...}, resident posts reply.
 """
 import argparse, base64, collections, hashlib, json, os, random, socket, ssl
 import struct, sys, threading, time, urllib.error, urllib.parse, urllib.request
+import observer as observer_mod
 
 APP_ID = "1582135048587579537"
 GUILD_ID = "1449169220716855502"
@@ -130,6 +131,10 @@ class Resident:
         self.bot_id = APP_ID; self.seq = None; self.session = None
         self.rings = collections.defaultdict(lambda: collections.deque(maxlen=50))
         self.stop = threading.Event(); self.ws = None
+        # Mechanical all-channel observation, separate from conversation
+        # generation: hashes/counts only, no LLM message reading.
+        self.observer = observer_mod.Observer(os.path.join(STATE, "observer.json"))
+        self.pending_alerts = []; self.last_tick = 0.0
     def health(self, **kw):
         atomic(os.path.join(STATE, "health.json"), {"at": now(), **kw})
     def is_trigger(self, m):
@@ -137,7 +142,26 @@ class Resident:
         if any(str(u.get("id")) == self.bot_id for u in m.get("mentions") or []): return True
         ref = (m.get("referenced_message") or {}).get("author") or {}
         return str(ref.get("id")) == self.bot_id
+    def post_alerts(self, alerts):
+        self.pending_alerts.extend(alerts)
+        remaining = []
+        for alert in self.pending_alerts:
+            status, data = rest("POST", "/channels/%s/messages" % alert["channel_id"],
+                {"content": alert["text"][:1900],
+                 "allowed_mentions": {"parse": []}})
+            if status in (200, 201):
+                with open(os.path.join(STATE, "alerts.jsonl"), "a", encoding="utf-8") as fh:
+                    fh.write(json.dumps({**alert, "message_id": data.get("id"),
+                                         "at": now()}, ensure_ascii=False) + "\n")
+            else:
+                remaining.append(alert)
+        self.pending_alerts = remaining[-20:]
+    def observer_tick(self):
+        if time.monotonic() - self.last_tick < 60: return
+        self.last_tick = time.monotonic()
+        self.post_alerts(self.observer.tick())
     def on_message(self, m):
+        self.post_alerts(self.observer.observe(m))
         cid = str(m.get("channel_id") or "")
         item = {"id": m.get("id"), "channel_id": cid, "guild_id": m.get("guild_id"),
                 "author_id": (m.get("author") or {}).get("id"),
@@ -184,7 +208,7 @@ class Resident:
             self.ws.sock.settimeout(min(5.0, interval))
             try: packet = self.ws.recv()
             except socket.timeout:
-                self.post_replies(); continue
+                self.post_replies(); self.observer_tick(); continue
             if packet.get("s") is not None: self.seq = packet["s"]
             op, typ, data = packet.get("op"), packet.get("t"), packet.get("d") or {}
             if op == 1: self.ws.send({"op": 1, "d": self.seq})
@@ -196,9 +220,15 @@ class Resident:
                 self.ws.send({"op": 4, "d": {"guild_id": GUILD_ID, "channel_id": VC_ID,
                                                "self_mute": True, "self_deaf": False}})
                 self.health(connected=True, bot_id=self.bot_id, vc_channel_id=VC_ID,
-                            credential_source=source)
+                            credential_source=source, observer=True,
+                            observed_channels=len(self.observer.channels))
             elif typ == "MESSAGE_CREATE": self.on_message(data)
-            self.post_replies()
+            elif typ == "GUILD_CREATE":
+                self.observer.register_channels(data.get("channels"))
+            elif typ in ("CHANNEL_CREATE", "CHANNEL_UPDATE", "THREAD_CREATE",
+                         "THREAD_UPDATE"):
+                self.observer.register_channels([data])
+            self.post_replies(); self.observer_tick()
     def run(self):
         delay = 5
         while not self.stop.is_set():

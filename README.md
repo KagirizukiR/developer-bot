@@ -58,3 +58,22 @@ token実値をchat、repo、log、環境変数へ直接書かない。
 python3 -m unittest discover -s tests -v
 python3 resident.py check
 ```
+
+## 全channel観測・異常早期検知（2026-12-15 あ〜る許可）
+
+`observer.py` が会話生成と分離して機械判定する。全メッセージをLLMで
+読まず、hash・件数・時刻・名義flagだけを保持する。
+
+- 全channel・全投稿をGatewayで観測し、channel名簿を保持
+- るるの同一内容重複（10分以内）、人間投稿を挟まない3件連続
+  （幻覚確率アトリエは例外）
+- るるへのメンション／返信後20分無投稿、人間活動があるのに
+  るる6時間無投稿の沈黙兆候
+- webhook正経路channel（error/debug/library_debug/operation/
+  feedback/agent_report/management）へのbot・人間名義投稿、
+  会話channelでのwebhook「るる」名義を名義異常として検知
+- error/debug/library_debugのburst（10分で10/20/8件）と、
+  error蓄積にdebug追随がない滞留兆候
+- 同一異常fingerprintは1時間抑制し、再起動後も保持
+- 通知は開発者Bot名義でoperation（library系はlibrary_debug、
+  debug滞留はdebug）へ。手動送信は使わない
