@@ -1,0 +1,23 @@
+[Unit]
+Description=Muse Developer Bot Gateway resident (watch Ruru, VC presence, observer)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/hatch/workspace/developer-bot
+ExecStart=/usr/bin/python3 /home/hatch/workspace/custom-connectors/custom.discord-developer-bot/bin/developer_gateway.py run
+Restart=always
+RestartSec=5
+TimeoutStopSec=10
+KillMode=control-group
+MemoryMax=256M
+CPUQuota=25%
+NoNewPrivileges=true
+PrivateTmp=true
+Environment=HOME=/home/hatch
+Environment=PYTHONUNBUFFERED=1
+EnvironmentFile=-/etc/environment
+
+[Install]
+WantedBy=multi-user.target
