@@ -1,4 +1,4 @@
-import os, sys, tempfile, unittest
+import json, os, sys, tempfile, unittest
 sys.path.insert(0, os.path.join(os.path.dirname(__file__), ".."))
 import observer
 from observer import Observer, RURU_ID, DEVELOPER_ID
@@ -63,13 +63,47 @@ class ObserverTest(unittest.TestCase):
         burst = [x for x in out if x["kind"] == "report_burst"]
         self.assertEqual(burst[0]["channel_id"], observer.LIBRARY_DEBUG_ID)
     def test_mention_silence_and_recovery(self):
+        # 応答フラグ猶予は5分。299秒では出ず、300秒で出る。
+        self.assertEqual(observer.MENTION_SILENCE_SECONDS, 300)
         self.o.observe(msg(mentions=[{"id": RURU_ID}]), now=1000)
-        self.assertEqual(self.o.tick(now=1500), [])
-        out = self.o.tick(now=1000 + observer.MENTION_SILENCE_SECONDS)
+        self.assertEqual(self.o.tick(now=1299), [])
+        out = self.o.tick(now=1300)
         self.assertEqual([x["kind"] for x in out], ["ruru_mention_silence"])
         self.o.observe(msg(mentions=[{"id": RURU_ID}], id="2"), now=3000)
         self.o.observe(msg(aid=RURU_ID, bot=True, content="返事", id="3"), now=3100)
         self.assertEqual(self.o.tick(now=5000), [])
+
+    def test_mention_silence_queues_pickup_exactly_once(self):
+        with tempfile.TemporaryDirectory() as d:
+            path = os.path.join(d, "unreplied_pickup.json")
+            o = Observer(pickup_path=path)
+            o.observe(msg(mentions=[{"id": RURU_ID}], id="42"), now=1000)
+            o.tick(now=1300)
+            with open(path) as fh:
+                targets = json.load(fh)["targets"]
+            self.assertEqual(list(targets), ["42"])
+            self.assertEqual(targets["42"]["kind"],
+                             "unreplied_response_flag")
+            # 再検知しても同じ対象を重ねて積まない。
+            o.observe(msg(mentions=[{"id": RURU_ID}], id="42"), now=2000)
+            o.tick(now=2300)
+            with open(path) as fh:
+                self.assertEqual(len(json.load(fh)["targets"]), 1)
+
+    def test_heart_consecutive_and_webhook_home_exempt(self):
+        # 心の中の連続投稿と占い/天気webhook名義は仕様どおりで
+        # 警告にしない(本物の沈黙が埋もれるため)。
+        for i in range(5):
+            out = self.o.observe(
+                msg(cid=observer.HEART_ID, aid=RURU_ID, bot=True,
+                    content="心%d" % i, id="h%d" % i), now=1000 + i)
+            self.assertEqual(out, [])
+        for cid in observer.WEBHOOK_HOME_CHANNELS:
+            out = self.o.observe(
+                msg(cid=cid, aid="999", bot=True, webhook="555",
+                    username="白兎るる ( Webhook for Fortune )"),
+                now=2000)
+            self.assertEqual(out, [])
     def test_global_silence_needs_human_activity(self):
         self.o.observe(msg(aid=RURU_ID, bot=True, content="投稿"), now=1000)
         self.o.observe(msg(content="人間", id="2"), now=1000 + 6 * 3600)

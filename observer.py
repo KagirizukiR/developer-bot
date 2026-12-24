@@ -34,7 +34,21 @@ BURSTS = {"error": (600, 10), "debug": (600, 20), "library_debug": (600, 8)}
 SUPPRESS_SECONDS = 3600
 DUPLICATE_WINDOW = 600
 CONSECUTIVE_LIMIT = 3          # Ruru posts in one channel, no human between
-MENTION_SILENCE_SECONDS = 1200  # Ruru mentioned/replied, no Ruru post after
+# 応答フラグ(メンション/返信)は5分無返信で異常(2026-12-23
+# あ〜る確定)。旧1200秒は仕様の4倍遅く、警告が出た時点で
+# 既に20分沈黙していた(2026-12-25 01:51実測)。
+MENTION_SILENCE_SECONDS = 300
+# 自系統channel: 心の中は感情・心情・自由意志の連続投稿が
+# 仕様そのもので、連続2件制限の対象外。占い/天気/ノートは
+# webhook名義が正経路。どちらも警告にすると本物の沈黙が
+# 埋もれる(2026-12-25実測: 直近24h警告36件中35件がこの2種)。
+HEART_ID = "1581313968960573661"
+WEBHOOK_HOME_CHANNELS = {
+    "1578509719528677387",  # るるのうらない
+    "1580722270513401996",  # 天気予報
+    "1578822265477275900",  # ノート
+}
+CONSECUTIVE_EXEMPT = {ATELIER_ID, HEART_ID}
 GLOBAL_SILENCE_SECONDS = 6 * 3600
 HUMAN_ACTIVITY_WINDOW = 3600
 
@@ -50,13 +64,16 @@ class Observer:
     """Stateful mechanical detector.  observe()/tick() return alert dicts:
     {kind, channel_id (destination), text, fingerprint}."""
 
-    def __init__(self, state_path=None):
+    def __init__(self, state_path=None, pickup_path=None):
         self.state_path = state_path
+        # 沈黙検知の拾い直し入口(gateway側 unreplied_pickup.json)。
+        # 警告投稿で終わらせず、対象IDを機械的に渡す。
+        self.pickup_path = pickup_path
         self.channels = {}                       # id -> {name,parent_id}
         self.recent_hashes = collections.deque()  # (ts, author, channel, hash, msg_id)
         self.consecutive = collections.Counter()  # channel -> Ruru streak
         self.category_events = {k: collections.deque() for k in BURSTS}
-        self.pending_ruru = {}                   # channel -> ts of mention/reply
+        self.pending_ruru = {}                   # msg_id -> (channel, ts)
         self.last_ruru_at = None
         self.last_human_at = None
         self.started_at = time.time()
@@ -131,7 +148,7 @@ class Observer:
         if aid == RURU_ID and not webhook_id:
             self._observe_ruru(alerts, cid, content, m, now)
         elif webhook_id and "るる" in str(author.get("username") or "") \
-                and not category:
+                and not category and cid not in WEBHOOK_HOME_CHANNELS:
             # Webhook wearing Ruru's name outside webhook report channels.
             self._alert(alerts, "webhook_impersonation", OPERATION_ID,
                         "webhook-ruru:%s" % cid,
@@ -145,7 +162,9 @@ class Observer:
             ref_author = str(((m.get("referenced_message") or {})
                               .get("author") or {}).get("id") or "")
             if RURU_ID in mentions or ref_author == RURU_ID:
-                self.pending_ruru.setdefault(cid, now)
+                mid = str(m.get("id") or "")
+                if mid:
+                    self.pending_ruru.setdefault(mid, (cid, now))
         self._prune(now)
         return alerts
 
@@ -175,9 +194,11 @@ class Observer:
 
     def _observe_ruru(self, alerts, cid, content, m, now):
         self.last_ruru_at = now
-        self.pending_ruru.pop(cid, None)
+        for mid in [k for k, (c, _t) in self.pending_ruru.items()
+                    if c == cid]:
+            del self.pending_ruru[mid]
         self.consecutive[cid] += 1
-        if cid != ATELIER_ID and self.consecutive[cid] >= CONSECUTIVE_LIMIT:
+        if cid not in CONSECUTIVE_EXEMPT and self.consecutive[cid] >= CONSECUTIVE_LIMIT:
             self._alert(alerts, "ruru_consecutive", OPERATION_ID,
                         "consecutive:%s" % cid,
                         "⚠️ 開発者Bot観測: %s でるるが人間投稿を挟まず%d件連続投稿。"
@@ -197,19 +218,51 @@ class Observer:
                     break
             self.recent_hashes.append((now, RURU_ID, cid, digest, m.get("id")))
 
+    def _queue_pickup(self, mid, now):
+        """沈黙対象をgatewayの拾い直し入口へ冪等に積む。
+
+        同一対象は1件だけ保持し、既存分は増やさない
+        (exactly-once)。失敗しても警告自体は止めない。"""
+        if not self.pickup_path:
+            return
+        try:
+            try:
+                with open(self.pickup_path, encoding="utf-8") as fh:
+                    cur = json.load(fh)
+            except (OSError, ValueError):
+                cur = {}
+            entries = cur.get("targets") if isinstance(cur, dict) else None
+            if not isinstance(entries, dict):
+                entries = {}
+            if str(mid) in entries:
+                return
+            entries[str(mid)] = {"detected_epoch": float(now),
+                                 "attempts": 0,
+                                 "kind": "unreplied_response_flag"}
+            os.makedirs(os.path.dirname(self.pickup_path), exist_ok=True)
+            tmp = self.pickup_path + ".tmp-%d" % os.getpid()
+            with open(tmp, "w", encoding="utf-8") as fh:
+                json.dump({"targets": entries}, fh, ensure_ascii=False)
+                fh.flush()
+                os.fsync(fh.fileno())
+            os.replace(tmp, self.pickup_path)
+        except OSError:
+            pass
+
     def tick(self, now=None):
         """Periodic silence / stagnation checks; call about once a minute."""
         now = time.time() if now is None else now
         alerts = []
-        for cid, since in list(self.pending_ruru.items()):
+        for mid, (cid, since) in list(self.pending_ruru.items()):
             if now - since >= MENTION_SILENCE_SECONDS:
                 self._alert(alerts, "ruru_mention_silence", OPERATION_ID,
-                            "mention-silence:%s:%d" % (cid, int(since)),
+                            "mention-silence:%s" % mid,
                             "⚠️ 開発者Bot観測: %s でるるへのメンション／返信から"
-                            "%d分、るるの投稿がない。応答経路の沈黙兆候。"
+                            "%d分、るるの投稿がない。拾い直しへ接続した。"
                             % (self.channel_label(cid),
                                int((now - since) // 60)), now)
-                del self.pending_ruru[cid]
+                self._queue_pickup(mid, now)
+                del self.pending_ruru[mid]
         if self.last_ruru_at and self.last_human_at \
                 and now - self.last_ruru_at >= GLOBAL_SILENCE_SECONDS \
                 and now - self.last_human_at <= HUMAN_ACTIVITY_WINDOW:
