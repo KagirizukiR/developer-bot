@@ -12,15 +12,18 @@ VC: 1449169222050648169（りびんぐ＆寝室）
 - GitHub secret名: `DISCORD_DEVELOPER_BOT_TOKEN`（値はrepo・chat・logへ書かない）
 - 設計: `DESIGN.md`、アイコン: `icon.png`（毛むくじゃらMuse）
 
-## 状態
+## 状態（2026-12-26）
 
-最小実装済み。token転送はこのprivate repoへ一本化し、暗号化blob着地後に常駐を有効化する。
+このrepoが観測者botの唯一の置き場。runtimeはgitを使わず、るるrepoの
+ファイルにも依存しない。起きすぎると遅くなるため、wake源は必要最小限だけ。
 
-- Gateway常駐、全channel直近50件リングバッファ
-- メンション／返信だけ会話request化（全件LLM読解なし）
-- hook workerが生成し、`resident.py reply`でinboxへ戻す
-- READY後にVCへjoinし、self_muteでるるの傍に在席
-- 返信はreply形式、`allowed_mentions.replied_user=false`
+- 常駐: `developer_gateway.py`（systemd `developer-bot.service`）
+- 依存は同repo内の `gateway_transport.py`（WSS最小）と `observer.py` のみ
+- tokenは `token-transfer/token.bin.b64`（暗号化blob）から設置、平文なし
+- wake源: メンション／返信、アトリエ自由参加（人間は常時、bot起因は
+  通常5分・試験中5秒cooldown）のみ。生成はdeveloper-bot hook 1本
+- 返信・単独投稿・リアクションはoutbox経由の単一egress
+- READY後にVCへjoinし、self_mute/self_deafでるるの傍に在席
 
 ## 認証切り分け（2026-12-15）
 

@@ -6,7 +6,7 @@ Wants=network-online.target
 [Service]
 Type=simple
 WorkingDirectory=/home/hatch/workspace/developer-bot
-ExecStart=/usr/bin/python3 /home/hatch/workspace/custom-connectors/custom.discord-developer-bot/bin/developer_gateway.py run
+ExecStart=/usr/bin/python3 /home/hatch/workspace/developer-bot/developer_gateway.py run
 Restart=always
 RestartSec=5
 TimeoutStopSec=10
