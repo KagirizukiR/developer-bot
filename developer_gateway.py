@@ -201,9 +201,9 @@ FEEDBACK_WORDS = ("フィードバック", "不具合", "バグ", "直して", "
 
 def maybe_feedback(entry):
     """Feedback component: feedback thrown at this bot is recorded
-    mechanically, copied to the feedback module channel, and left in
-    feedback_events.jsonl for the hook that wakes Muse (the
-    self-running module). Ordinary chat/mentions do not pass here."""
+    mechanically and copied to the feedback module channel. Waking
+    self-debug is the feedback module's self-debug-activate component,
+    not a component on this bot. Ordinary chat/mentions do not pass."""
     content = entry.get("content") or ""
     if not any(w in content.lower() for w in FEEDBACK_WORDS):
         return False
@@ -285,8 +285,8 @@ def post_alerts(egress, alerts):
     for alert in PENDING_ALERTS:
         # Operation component: KIA/observer alerts are operation/debug
         # jurisdiction (2026-12-26 あ〜る是正). They do not go to the
-        # feedback module; serious ones wake Muse via the self-debug
-        # component hook instead.
+        # feedback module. Waking self-debug is the operation module's
+        # self-debug-activate component, not a component on this bot.
         status, body = egress.send_message(alert["channel_id"], alert["text"],
                                            nonce=alert["fingerprint"])
         if status in (200, 201):
