@@ -220,7 +220,7 @@ def maybe_inbox(data, entry):
     if path.exists():
         return False
     recent = load(STATE / "recent.json", {}).get(entry["channel_id"], [])
-    atomic(path, {"kind": kind, "message": entry, "recent": recent[-4:],
+    atomic(path, {"kind": kind, "message": entry, "recent": recent[-20:],
                   "received_at": time.time()})
     return True
 
