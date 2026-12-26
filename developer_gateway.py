@@ -202,8 +202,8 @@ FEEDBACK_WORDS = ("フィードバック", "不具合", "バグ", "直して", "
 
 def maybe_feedback(entry):
     """Feedback component: feedback thrown at this bot is recorded
-    mechanically and copied as-is to both the feedback and
-    operation module channels. Waking
+    mechanically and routed as-is to both the feedback and
+    operation modules through their existing receive mechanism. Waking
     self-debug is the feedback module's self-debug-activate component,
     not a component on this bot. Ordinary chat/mentions do not pass."""
     content = entry.get("content") or ""
@@ -216,14 +216,42 @@ def maybe_feedback(entry):
     with open(STATE / "feedback_events.jsonl", "a", encoding="utf-8") as fh:
         fh.write(json.dumps(event, ensure_ascii=False) + "\n")
     # Feedback thrown at this bot goes as-is to both the feedback and
-    # operation modules (2026-12-26 あ〜る確定). Each module's
-    # self-debug-activate component decides whether to wake self-debug.
-    text = "フィードバック受付: %s「%s」" % (entry.get("author"), content[:300])
-    for dest, tag in ((FEEDBACK_ID, "feedback"), (OPERATION_ID, "operation")):
-        atomic(STATE / "outbox" / f"feedback-{tag}-{entry['id']}.json",
-               {"channel_id": dest, "content": text,
-                "nonce": f"feedback-{tag}-" + entry["id"]})
+    # operation modules (2026-12-26 あ〜る確定), through the existing
+    # mechanism: report_transfer.receive(feedback, also=operation),
+    # which owns aggregation, knowledge replication, management log and
+    # webhook delivery. Direct bot posts into the report channels would
+    # bypass that mechanism (and read as identity anomalies), so this
+    # component only accesses the modules through their existing API.
+    # Each module's self-debug-activate component decides waking.
+    _route_feedback_existing(event)
     return True
+
+
+def _route_feedback_existing(event):
+    scripts = HOME / "workspace/vrc-ruru-private/responder/scripts"
+    code = (
+        "import json,sys; sys.path.insert(0, %r);"
+        "import repo_roots, report_transfer;"
+        "e=json.load(sys.stdin);"
+        "r=report_transfer.receive(repo_roots.DATA_ROOT, 'feedback',"
+        " '開発者Bot宛フィードバック',"
+        " '投稿者: %%s\\nチャンネル: <#%%s>\\n本文: %%s' %% (e.get('author'), e.get('channel_id'), e.get('content')),"
+        " source='開発者Botフィードバックコンポネント', also=('operation',));"
+        "print(json.dumps({'path': r.get('path'), 'also': r.get('also_paths')}, ensure_ascii=False))"
+    ) % str(scripts)
+    try:
+        out = subprocess.run([sys.executable, "-c", code],
+                             input=json.dumps(event, ensure_ascii=False),
+                             capture_output=True, text=True, timeout=60)
+        ok = out.returncode == 0
+        detail = (out.stdout or out.stderr or "")[-300:]
+    except Exception as exc:  # event file above remains the record
+        ok, detail = False, "%s: %s" % (type(exc).__name__, exc)
+    with open(STATE / "feedback_route.jsonl", "a", encoding="utf-8") as fh:
+        fh.write(json.dumps({"at": time.time(), "ok": ok, "detail": detail,
+                             "message_id": event["message_id"]},
+                            ensure_ascii=False) + "\n")
+    return ok
 
 
 def maybe_inbox(data, entry):
