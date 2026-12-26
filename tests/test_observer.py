@@ -43,6 +43,13 @@ class ObserverTest(unittest.TestCase):
         out = self.o.observe(msg(cid="100", aid="999", bot=True, webhook="555",
                                  username="白兎るる"), now=1000)
         self.assertEqual([x["kind"] for x in out], ["webhook_impersonation"])
+    def test_tomorrow_weather_webhook_is_home_channel(self):
+        # 明日の天気はwebhook配送が正経路（2026-12-26誤検知の再発防止）。
+        out = self.o.observe(msg(cid="1586062182628462715", aid="999", bot=True,
+                                 webhook="555",
+                                 username="白兎るる ( Webhook for Tomorrow )"),
+                             now=1000)
+        self.assertEqual(out, [])
     def test_own_messages_ignored(self):
         out = self.o.observe(msg(cid=observer.DEBUG_ID, aid=DEVELOPER_ID, bot=True), now=1000)
         self.assertEqual(out, [])
