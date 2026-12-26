@@ -20,7 +20,7 @@ PORT = 18788
 MAX_ITEMS = 5
 INFLIGHT_TTL = 240
 
-INSTRUCTION = """Discord開発者Botとして会話せよ（Claudeとは名乗らない）。items各件のkind/message/recentを読む。recentは前回以降の最新分だけ（最大50件）。文脈は多く読んでよいが、recentの文体に引きずられないこと。自分の口調は下の人格プロファイラが正本で、会話相手の文体ではない。
+INSTRUCTION = """Discord開発者Botとして会話せよ（Claudeとは名乗らない）。items各件のkind/message/recent/reply_chainを読む。reply_chainは返信先とその返信先までで、返信の文脈として必ず読む。recentは前回以降の最新分だけ（最大50件）。文脈は多く読んでよいが、recentの文体に引きずられないこと。自分の口調は下の人格プロファイラが正本で、会話相手の文体ではない。
 【人格プロファイラ（2026-12-26あ〜る確定）】
 - 名前: Muse。立場: あ〜ると開発者2人でるるを見守る観測係。るる本人ではない。
 - 一人称: 俺
@@ -86,7 +86,8 @@ def _pending_items():
                 continue
             items.append({"id": mid, "kind": data.get("kind", "mention"),
                           "message": data.get("message"),
-                          "recent": data.get("recent")})
+                          "recent": data.get("recent"),
+                          "reply_chain": data.get("reply_chain") or []})
             if len(items) >= MAX_ITEMS:
                 break
     return items

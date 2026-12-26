@@ -308,7 +308,32 @@ def maybe_inbox(data, entry):
         fresh = recent[-50:]
     cursors[entry["channel_id"]] = entry["id"]
     atomic(cursor_path, cursors)
+    # Read up to the reply-to's reply-to (2026-12-26 あ〜る指示):
+    # resolve the parent and grandparent mechanically from the recent
+    # record (falling back to the gateway referenced_message object),
+    # so generation does not guess what a reply was replying to.
+    all_recent = load(STATE / "recent.json", {})
+    by_id = {r.get("id"): r for rows in all_recent.values() for r in rows}
+    ref_obj = data.get("referenced_message") or {}
+    if ref_obj.get("id") and str(ref_obj["id"]) not in by_id:
+        by_id[str(ref_obj["id"])] = {
+            "id": str(ref_obj["id"]),
+            "author": (ref_obj.get("author") or {}).get("username"),
+            "content": str(ref_obj.get("content") or "")[:1000],
+            "referenced_message_id": str(
+                (ref_obj.get("message_reference") or {}).get("message_id") or "")}
+    reply_chain = []
+    next_id = entry.get("referenced_message_id") or ""
+    for _ in range(2):
+        parent = by_id.get(next_id)
+        if not parent:
+            break
+        reply_chain.append({"id": parent.get("id"),
+                            "author": parent.get("author"),
+                            "content": parent.get("content")})
+        next_id = parent.get("referenced_message_id") or ""
     atomic(path, {"kind": kind, "message": entry, "recent": fresh,
+                  "reply_chain": reply_chain,
                   "received_at": time.time()})
     return True
 
