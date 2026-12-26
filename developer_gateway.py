@@ -194,6 +194,32 @@ def record_message(data):
     return entry
 
 
+FEEDBACK_WORDS = ("フィードバック", "不具合", "バグ", "直して", "直せ",
+                  "おかしい", "壊れ", "エラー", "指摘", "改善", "問題",
+                  "動かない", "止まって", "誤検知", "feedback", "bug")
+
+
+def maybe_feedback(entry):
+    """Feedback component: feedback thrown at this bot is recorded
+    mechanically, copied to the feedback module channel, and left in
+    feedback_events.jsonl for the hook that wakes Muse (the
+    self-running module). Ordinary chat/mentions do not pass here."""
+    content = entry.get("content") or ""
+    if not any(w in content.lower() for w in FEEDBACK_WORDS):
+        return False
+    event = {"at": time.time(), "message_id": entry["id"],
+             "channel_id": entry["channel_id"], "author": entry.get("author"),
+             "content": content[:500]}
+    STATE.mkdir(parents=True, exist_ok=True)
+    with open(STATE / "feedback_events.jsonl", "a", encoding="utf-8") as fh:
+        fh.write(json.dumps(event, ensure_ascii=False) + "\n")
+    atomic(STATE / "outbox" / f"feedback-{entry['id']}.json",
+           {"channel_id": FEEDBACK_ID,
+            "content": "フィードバック受付: %s「%s」" % (entry.get("author"), content[:300]),
+            "nonce": "feedback-" + entry["id"]})
+    return True
+
+
 def maybe_inbox(data, entry):
     if not REPLY_ENABLED:
         return False
@@ -228,6 +254,8 @@ def maybe_inbox(data, entry):
                 atomic(state_path, state)
     else:
         return False
+    if kind == "mention":
+        maybe_feedback(entry)
     inbox = STATE / "inbox"
     inbox.mkdir(parents=True, exist_ok=True)
     path = inbox / f"{entry['id']}.json"
@@ -255,11 +283,10 @@ def post_alerts(egress, alerts):
     PENDING_ALERTS.extend(alerts)
     remaining = []
     for alert in PENDING_ALERTS:
-        # Feedback goes directly to the feedback module as well as its
-        # original destination (operation/debug), mechanically.
-        if alert["channel_id"] != FEEDBACK_ID:
-            egress.send_message(FEEDBACK_ID, alert["text"],
-                                nonce=alert["fingerprint"] + ":feedback")
+        # Operation component: KIA/observer alerts are operation/debug
+        # jurisdiction (2026-12-26 あ〜る是正). They do not go to the
+        # feedback module; serious ones wake Muse via the self-debug
+        # component hook instead.
         status, body = egress.send_message(alert["channel_id"], alert["text"],
                                            nonce=alert["fingerprint"])
         if status in (200, 201):
