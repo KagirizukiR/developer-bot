@@ -210,10 +210,22 @@ def maybe_inbox(data, entry):
         kind = "atelier_free"
         if entry["bot"]:
             state_path = STATE / "atelier_free.json"
-            last = float(load(state_path, {}).get("last_bot_trigger_at") or 0)
+            state = load(state_path, {})
+            last = float(state.get("last_bot_trigger_at") or 0)
             if time.time() - last < ATELIER_BOT_COOLDOWN_SECS:
-                return False
-            atomic(state_path, {"last_bot_trigger_at": time.time()})
+                # Reply cooldown does not silence reactions (2026-12-26
+                # あ〜る: リアクションをもっと積極的に). Bot posts inside
+                # the reply cooldown still get a reaction-only trigger,
+                # with its own short mechanical cooldown against floods.
+                last_r = float(state.get("last_reaction_at") or 0)
+                if time.time() - last_r < 2:
+                    return False
+                state["last_reaction_at"] = time.time()
+                atomic(state_path, state)
+                kind = "reaction_only"
+            else:
+                state["last_bot_trigger_at"] = time.time()
+                atomic(state_path, state)
     else:
         return False
     inbox = STATE / "inbox"
