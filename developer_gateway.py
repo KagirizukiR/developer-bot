@@ -23,6 +23,7 @@ GUILD_ID = "1449169220716855502"
 VC_ID = "1449169222050648169"
 ATELIER_ID = "1580522830187987026"  # 幻覚確率アトリエ: free reply/post
 FEEDBACK_ID = "1582022503545577554"  # feedback module channel
+OPERATION_ID = "1582026708528406589"  # operation module channel
 ATELIER_BOT_COOLDOWN_SECS = 10  # 2026-12-26 あ〜る: 間隔は10秒でいい
 REPLY_ENABLED = True  # 2026-12-26 20:44 JST あ〜る指示で再開（短間隔なし・読む量最小・人格プロファイラ定義）
 INTENTS = 1 | 2 | 128 | 512 | 1024 | 32768
@@ -201,7 +202,8 @@ FEEDBACK_WORDS = ("フィードバック", "不具合", "バグ", "直して", "
 
 def maybe_feedback(entry):
     """Feedback component: feedback thrown at this bot is recorded
-    mechanically and copied to the feedback module channel. Waking
+    mechanically and copied as-is to both the feedback and
+    operation module channels. Waking
     self-debug is the feedback module's self-debug-activate component,
     not a component on this bot. Ordinary chat/mentions do not pass."""
     content = entry.get("content") or ""
@@ -213,10 +215,14 @@ def maybe_feedback(entry):
     STATE.mkdir(parents=True, exist_ok=True)
     with open(STATE / "feedback_events.jsonl", "a", encoding="utf-8") as fh:
         fh.write(json.dumps(event, ensure_ascii=False) + "\n")
-    atomic(STATE / "outbox" / f"feedback-{entry['id']}.json",
-           {"channel_id": FEEDBACK_ID,
-            "content": "フィードバック受付: %s「%s」" % (entry.get("author"), content[:300]),
-            "nonce": "feedback-" + entry["id"]})
+    # Feedback thrown at this bot goes as-is to both the feedback and
+    # operation modules (2026-12-26 あ〜る確定). Each module's
+    # self-debug-activate component decides whether to wake self-debug.
+    text = "フィードバック受付: %s「%s」" % (entry.get("author"), content[:300])
+    for dest, tag in ((FEEDBACK_ID, "feedback"), (OPERATION_ID, "operation")):
+        atomic(STATE / "outbox" / f"feedback-{tag}-{entry['id']}.json",
+               {"channel_id": dest, "content": text,
+                "nonce": f"feedback-{tag}-" + entry["id"]})
     return True
 
 
