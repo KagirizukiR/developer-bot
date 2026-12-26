@@ -22,7 +22,7 @@ APP_ID = "1582135048587579537"
 GUILD_ID = "1449169220716855502"
 VC_ID = "1449169222050648169"
 ATELIER_ID = "1580522830187987026"  # 幻覚確率アトリエ: free reply/post
-ATELIER_BOT_COOLDOWN_SECS = 1  # 2026-12-26 あ〜る: 1秒でいい。人格プロファイラだけで足りるかの試験
+ATELIER_BOT_COOLDOWN_SECS = 10  # 2026-12-26 あ〜る: 間隔は10秒でいい
 REPLY_ENABLED = True  # 2026-12-26 20:44 JST あ〜る指示で再開（短間隔なし・読む量最小・人格プロファイラ定義）
 INTENTS = 1 | 2 | 128 | 512 | 1024 | 32768
 sys.path.insert(0, str(HERE))
