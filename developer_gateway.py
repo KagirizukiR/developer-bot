@@ -220,7 +220,19 @@ def maybe_inbox(data, entry):
     if path.exists():
         return False
     recent = load(STATE / "recent.json", {}).get(entry["channel_id"], [])
-    atomic(path, {"kind": kind, "message": entry, "recent": recent[-20:],
+    # Pass only the newest slice since the last trigger (max 50), instead of
+    # re-sending the same last-20 every wake. The generation side keeps the
+    # earlier slices in its history, so context stays wide without re-reads.
+    cursor_path = STATE / "context_cursor.json"
+    cursors = load(cursor_path, {})
+    last_id = str(cursors.get(entry["channel_id"]) or "0")
+    fresh = [r for r in recent if r.get("id", "0").isdigit()
+             and int(r["id"]) > int(last_id)][-50:]
+    if not fresh:
+        fresh = recent[-50:]
+    cursors[entry["channel_id"]] = entry["id"]
+    atomic(cursor_path, cursors)
+    atomic(path, {"kind": kind, "message": entry, "recent": fresh,
                   "received_at": time.time()})
     return True
 
