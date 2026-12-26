@@ -217,7 +217,7 @@ def maybe_inbox(data, entry):
     if path.exists():
         return False
     recent = load(STATE / "recent.json", {}).get(entry["channel_id"], [])
-    atomic(path, {"kind": kind, "message": entry, "recent": recent[-20:],
+    atomic(path, {"kind": kind, "message": entry, "recent": recent[-8:],
                   "received_at": time.time()})
     return True
 
@@ -241,6 +241,8 @@ def flush_outbox(egress):
     outbox = STATE / "outbox"
     outbox.mkdir(parents=True, exist_ok=True)
     for path in sorted(outbox.glob("*.json")):
+        if ".tmp" in path.name:  # writer is mid-atomic-rename
+            continue
         item = load(path, {})
         if item.get("type") == "reaction":
             if not item.get("channel_id") or not item.get("message_id") or not item.get("emoji"):
