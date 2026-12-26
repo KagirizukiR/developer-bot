@@ -22,8 +22,8 @@ APP_ID = "1582135048587579537"
 GUILD_ID = "1449169220716855502"
 VC_ID = "1449169222050648169"
 ATELIER_ID = "1580522830187987026"  # 幻覚確率アトリエ: free reply/post
-ATELIER_BOT_COOLDOWN_SECS = 5  # TRIAL 2026-12-26: 5s until あ〜る says stop (was 300)
-REPLY_ENABLED = False  # 2026-12-26 あ〜る指示: 返信機能停止。観測のみ、手入れしない前提
+ATELIER_BOT_COOLDOWN_SECS = 300  # 2026-12-26 再開時: 短間隔は文脈汚染のため廃止、5分
+REPLY_ENABLED = True  # 2026-12-26 20:44 JST あ〜る指示で再開（短間隔なし・読む量最小・人格プロファイラ定義）
 INTENTS = 1 | 2 | 128 | 512 | 1024 | 32768
 sys.path.insert(0, str(HERE))
 from gateway_transport import GatewayIO, WebSocket  # noqa: E402
@@ -220,7 +220,7 @@ def maybe_inbox(data, entry):
     if path.exists():
         return False
     recent = load(STATE / "recent.json", {}).get(entry["channel_id"], [])
-    atomic(path, {"kind": kind, "message": entry, "recent": recent[-8:],
+    atomic(path, {"kind": kind, "message": entry, "recent": recent[-4:],
                   "received_at": time.time()})
     return True
 
