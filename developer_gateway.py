@@ -405,8 +405,28 @@ def flush_outbox(egress):
             path.rename(path.with_suffix(".failed"))
 
 
+def _start_inference_queue():
+    """Context-free inference queue runs inside this resident process.
+
+    A separate systemd unit under /etc disappeared on VM replacement
+    (2026-12-27 measured: bot stopped reacting), while this resident
+    service is restored. One process, one recovery path.
+    """
+    import threading
+    from http.server import ThreadingHTTPServer
+    import inference_queue
+    try:
+        server = ThreadingHTTPServer(("127.0.0.1", inference_queue.PORT),
+                                     inference_queue.Handler)
+    except OSError:
+        return  # already serving (standalone unit or previous thread)
+    threading.Thread(target=server.serve_forever, daemon=True,
+                     name="inference-queue").start()
+
+
 def run():
     STATE.mkdir(parents=True, exist_ok=True)
+    _start_inference_queue()
     backoff = 5
     while True:
         installed = install_from_blob()
