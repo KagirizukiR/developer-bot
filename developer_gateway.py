@@ -23,6 +23,7 @@ GUILD_ID = "1449169220716855502"
 VC_ID = "1449169222050648169"
 ATELIER_ID = "1580522830187987026"  # 幻覚確率アトリエ: free reply/post
 ATELIER_BOT_COOLDOWN_SECS = 5  # TRIAL 2026-12-26: 5s until あ〜る says stop (was 300)
+REPLY_ENABLED = False  # 2026-12-26 あ〜る指示: 返信機能停止。観測のみ、手入れしない前提
 INTENTS = 1 | 2 | 128 | 512 | 1024 | 32768
 sys.path.insert(0, str(HERE))
 from gateway_transport import GatewayIO, WebSocket  # noqa: E402
@@ -192,6 +193,8 @@ def record_message(data):
 
 
 def maybe_inbox(data, entry):
+    if not REPLY_ENABLED:
+        return False
     if entry["author_id"] == APP_ID:
         return False
     mentions = {str(m.get("id")) for m in data.get("mentions") or []}
