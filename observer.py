@@ -147,6 +147,12 @@ class Observer:
                                          webhook_id, author, now)
         if aid == RURU_ID and not webhook_id:
             self._observe_ruru(alerts, cid, content, m, now)
+        elif cid == ATELIER_ID and webhook_id:
+            # 2026-12-26 あ〜る指示: アトリエのwebhookは見る仕様。
+            # 転送返信等のwebhook投稿も会話として観測対象にし、
+            # 名義異常として扱わない。るる名義なら活動時刻も更新する。
+            if "るる" in str(author.get("username") or ""):
+                self.last_ruru_at = now
         elif webhook_id and "るる" in str(author.get("username") or "") \
                 and not category and cid not in WEBHOOK_HOME_CHANNELS:
             # Webhook wearing Ruru's name outside webhook report channels.

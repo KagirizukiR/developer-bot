@@ -22,6 +22,7 @@ APP_ID = "1582135048587579537"
 GUILD_ID = "1449169220716855502"
 VC_ID = "1449169222050648169"
 ATELIER_ID = "1580522830187987026"  # 幻覚確率アトリエ: free reply/post
+FEEDBACK_ID = "1582022503545577554"  # feedback module channel
 ATELIER_BOT_COOLDOWN_SECS = 10  # 2026-12-26 あ〜る: 間隔は10秒でいい
 REPLY_ENABLED = True  # 2026-12-26 20:44 JST あ〜る指示で再開（短間隔なし・読む量最小・人格プロファイラ定義）
 INTENTS = 1 | 2 | 128 | 512 | 1024 | 32768
@@ -182,6 +183,7 @@ def record_message(data):
              "guild_id": str(data.get("guild_id") or ""),
              "author_id": str(author.get("id") or ""),
              "author": author.get("username"), "bot": bool(author.get("bot")),
+             "webhook": bool(data.get("webhook_id")),
              "content": str(data.get("content") or "")[:1000],
              "timestamp": data.get("timestamp"),
              "referenced_message_id": str((data.get("message_reference") or {}).get("message_id") or "")}
@@ -241,6 +243,11 @@ def post_alerts(egress, alerts):
     PENDING_ALERTS.extend(alerts)
     remaining = []
     for alert in PENDING_ALERTS:
+        # Feedback goes directly to the feedback module as well as its
+        # original destination (operation/debug), mechanically.
+        if alert["channel_id"] != FEEDBACK_ID:
+            egress.send_message(FEEDBACK_ID, alert["text"],
+                                nonce=alert["fingerprint"] + ":feedback")
         status, body = egress.send_message(alert["channel_id"], alert["text"],
                                            nonce=alert["fingerprint"])
         if status in (200, 201):

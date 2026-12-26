@@ -119,3 +119,12 @@ class ObserverTest(unittest.TestCase):
             self.assertEqual(out, [])
 
 if __name__ == "__main__": unittest.main()
+
+class AtelierWebhookTest(unittest.TestCase):
+    def test_atelier_webhook_is_watched_not_impersonation(self):
+        o = observer.Observer()
+        out = o.observe(msg(cid=observer.ATELIER_ID, aid="999", bot=True,
+                            webhook="555", username="るる",
+                            content="転送返信だよ"), now=2000)
+        self.assertEqual(out, [])
+        self.assertEqual(o.last_ruru_at, 2000)
