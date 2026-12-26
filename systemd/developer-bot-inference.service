@@ -1,0 +1,13 @@
+[Unit]
+Description=Developer bot context-free inference queue
+After=network.target
+
+[Service]
+Type=simple
+WorkingDirectory=/home/hatch/workspace/developer-bot
+ExecStart=/usr/bin/python3 /home/hatch/workspace/developer-bot/inference_queue.py
+Restart=always
+RestartSec=3
+
+[Install]
+WantedBy=multi-user.target
